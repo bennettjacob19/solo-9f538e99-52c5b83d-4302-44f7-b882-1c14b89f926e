@@ -53,6 +53,36 @@
       </tbody>
     </table>
 
+    <h3 class="section-title">
+      下发前固定的成员快照
+      {% if p.member_commit_id %}<span class="badge sg">成员提交 #{{ p.member_commit_id }} · 与上方硬件规则成对留存</span>
+      {% else %}<span class="badge">无成员快照（旧版 / 未登记），按监听表试发</span>{% endif %}
+    </h3>
+    {% if p.member_snapshot and p.member_snapshot.groups %}
+    <table class="data-table">
+      <thead><tr><th>IPv4 组</th><th>成员数</th><th>端口</th><th>汇总（每端口 [只收,排除]）</th></tr></thead>
+      <tbody>
+      {% for g, gs in p.member_snapshot.groups.items() %}
+        <tr>
+          <td><code>{{ g }}</code>{% if gs.empty %} <span class="badge warn">已退空·丢弃</span>{% endif %}</td>
+          <td>{{ gs.members|length }}</td>
+          <td>{{ gs.members | map(attribute='port') | join(', ') }}</td>
+          <td class="small">
+            {% for cidr, s in gs.summaries.items() if cidr != '' %}
+              <code>{{ cidr }}</code>
+              {% for port, c in s.ports.items() %}
+                口{{ port }}=[{{ c.include if c.include is defined else c[0] }},{{ c.exclude if c.exclude is defined else c[1] }}]
+              {% endfor %}<br>
+            {% endfor %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+      <p class="muted small">本版未包含成员快照；对未登记的组将按本版发布的监听表试发。</p>
+    {% endif %}
+
     <h3 class="section-title">监听表</h3>
     <table class="data-table">
       <thead><tr><th>源</th><th>组</th><th>端口</th></tr></thead>

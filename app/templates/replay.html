@@ -3,6 +3,104 @@
 {% block title %}回放 / 试发 · 组播硬件表演练台{% endblock %}
 
 {% block content %}
+<section class="panel" id="receivers">
+  <div class="panel-head">
+    <h2>接收机登记（按 IPv4 组 · 端口 1~48 · 一个源 CIDR）</h2>
+    <a class="btn tiny ghost" href="{{ url_for('web.receivers_page') }}">完整登记 / 汇总页</a>
+  </div>
+  <p class="muted small">
+    同组同号再次提交即<b>改报</b>：可换口、改网段或切换只收 / 排除；删除即<b>退组</b>。
+    成员明细与受影响汇总在同一事务提交，保存失败或重启后沿用上次提交。
+    当前成员提交号 <b>#{{ stats.member_commit_id or '—' }}</b> ·
+    汇总累计查 <b id="stat-summary-queries">{{ stats.summary_queries }}</b> 次 /
+    写 <b id="stat-summary-writes">{{ stats.summary_writes }}</b> 行 ·
+    在册接收机 <b>{{ stats.receiver_count }}</b> 台 / <b>{{ stats.group_count }}</b> 组。
+  </p>
+
+  <form method="post" action="{{ url_for('web.receiver_save_form') }}"
+        class="receiver-form" id="receiver-form">
+    <input type="hidden" name="back" value="{{ url_for('web.replay_page') }}#receivers">
+    <label>IPv4 组
+      <input name="group" required placeholder="239.10.2.2"
+             value="{{ receiver_form.group or '' }}">
+    </label>
+    <label>接收机编号（同组同号）
+      <input name="receiver_id" required placeholder="如 1 或 R1"
+             value="{{ receiver_form.receiver_id or '' }}">
+    </label>
+    <label>端口 1~48
+      <input name="port" type="number" min="1" max="48" required placeholder="3"
+             value="{{ receiver_form.port or '' }}">
+    </label>
+    <label>源 CIDR
+      <input name="cidr" required placeholder="10.0.0.0/8"
+             value="{{ receiver_form.cidr or '' }}">
+    </label>
+    <label class="mode-pick">接收方式
+      <span class="radio-row">
+        <label><input type="radio" name="mode" value="include"
+          {{ 'checked' if (receiver_form.mode or 'include') != 'exclude' else '' }}> 只收该网段</label>
+        <label><input type="radio" name="mode" value="exclude"
+          {{ 'checked' if receiver_form.mode == 'exclude' else '' }}> 排除该网段</label>
+      </span>
+    </label>
+    <button type="submit" class="btn primary">登记 / 改报</button>
+  </form>
+
+  {% if receiver_error %}
+    <p class="badge bad" style="margin-top:10px">
+      保存失败，已沿用上次提交：{{ receiver_error.message or '输入有误' }}
+    </p>
+    {% if receiver_error.issues %}
+      <ul class="issue-list">
+        {% for iss in receiver_error.issues %}
+          <li>[{{ iss.field or iss.scope }}] {{ iss.message }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  {% endif %}
+
+  {% if receiver_groups %}
+  <table class="data-table" style="margin-top:12px">
+    <thead><tr><th>IPv4 组</th><th>状态</th><th>接收机（编号 · 端口 · 源 CIDR · 方式）</th><th></th></tr></thead>
+    <tbody>
+    {% for g in receiver_groups %}
+      <tr class="{{ 'row-muted' if g.empty else '' }}">
+        <td><code>{{ g.group }}</code></td>
+        <td>
+          {% if g.empty %}<span class="badge warn">已退空 · 丢弃</span>
+          {% else %}<span class="badge ok">{{ g.member_count }} 台 · 端口 {{ g.ports|join(',') }}</span>{% endif %}
+        </td>
+        <td>
+          {% for r in receivers_by_group.get(g.group, []) %}
+          <span class="member-chip">
+            <b>#{{ r.receiver_id }}</b> · 口 {{ r.port }} ·
+            <code>{{ r.cidr }}</code> ·
+            {% if r.exclude %}<span class="badge warn">排除</span>
+            {% else %}<span class="badge sg">只收</span>{% endif %}
+            <form method="post" action="{{ url_for('web.receiver_leave_form') }}"
+                  class="inline-leave" onsubmit="return confirm('该接收机退组？');">
+              <input type="hidden" name="group" value="{{ r.group }}">
+              <input type="hidden" name="receiver_id" value="{{ r.rid }}">
+              <input type="hidden" name="back" value="{{ url_for('web.replay_page') }}#receivers">
+              <button class="link-btn" type="submit" title="退组">✕</button>
+            </form>
+          </span>
+          {% else %}<span class="muted small">（无成员快照，按空组丢弃）</span>
+          {% endfor %}
+        </td>
+        <td></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="muted small" style="margin-top:8px">
+      尚未登记任何接收机：试发将回退到该版发布的监听表。登记后，已登记的组按同次提交的成员汇总判端口。
+    </p>
+  {% endif %}
+</section>
+
 <section class="panel">
   <div class="panel-head">
     <h2>回放与任意源 / 组试发</h2>
@@ -26,6 +124,11 @@
     硬件表项 {{ snapshot.rules|length }}/{{ snapshot.limits.hw }} ·
     CPU 上限 {{ snapshot.limits.cpu }} 帧。
     每轮回放在开始时一次性读取该整份配置；换版不影响已经开始的回放。
+    {% if snapshot.member_commit_id %}
+      本版成对留存下发前成员快照 <b>#{{ snapshot.member_commit_id }}</b>，按版试发沿用这一对。
+    {% else %}
+      本版无成员快照（旧版），按该版监听表试发。
+    {% endif %}
   </p>
 
   <form method="post" action="{{ url_for('web.replay_run_form') }}" class="inline-form">
@@ -83,12 +186,12 @@
 </section>
 
 <section class="panel">
-  <h2>试发一帧（任意源和组，包括监听表 / 回放里没有的）</h2>
+  <h2>试发一帧（任意源和组；已登记组按成员汇总，未登记组按监听表）</h2>
   <form method="post" action="{{ url_for('web.trial_send_form') }}" class="trial-form">
     <input type="hidden" name="revision_id" value="{{ rev.id if rev else '' }}">
     <label>源 IP <input name="source" value="{{ send_form.source }}" placeholder="任意，如 198.51.100.7" required></label>
     <label>组地址 <input name="group" value="{{ send_form.group }}" placeholder="任意 IPv4 组，如 239.10.2.2" required></label>
-    <button type="submit" class="btn primary">发送一帧</button>
+    <button type="submit" class="btn primary">发送组播 / 试发一帧</button>
   </form>
   {% if trial_error %}<p class="badge bad" style="margin-top:10px">{{ trial_error }}</p>{% endif %}
 
@@ -100,19 +203,48 @@
         {{ via_badge(f.via, f.cpu_reason) }}
         {{ correct_badge(f.correct) }}
         <span class="muted small">依据 v{{ trial.version }} 快照 #{{ trial.revision_id }}</span>
+        {% if f.member_based %}
+          <span class="badge sg">按成员汇总 · 提交 #{{ trial.member_commit_id or f.commit_id or '—' }}</span>
+        {% else %}
+          <span class="badge">按该版监听表</span>
+        {% endif %}
       </div>
       <div class="trial-cols">
         <div>
-          <div class="small muted">实际出端口</div>
+          <div class="small muted">实际端口（转发结果）</div>
           <div class="ports-big">{{ port_chips(f.actual_ports) }}</div>
+          <div class="small" style="margin-top:6px">
+            转发方式：<b>{{ '硬件转发' if f.via == 'hardware' else 'CPU 转发' }}</b>
+            {% if f.cpu_reason == 'port_mismatch' %}<span class="badge warn">硬件出端口与应到端口不一致，改由 CPU 按应到端口转发</span>
+            {% elif f.cpu_reason == 'miss' %}<span class="muted">（硬件未命中）</span>
+            {% elif f.cpu_reason == 'hw_action' %}<span class="muted">（硬件动作指定 CPU）</span>
+            {% endif %}
+          </div>
         </div>
         <div>
-          <div class="small muted">监听表要求端口（匹配 {{ f.listening_match or '无表项 → 空集/丢弃' }}）</div>
+          <div class="small muted">
+            {% if f.member_based %}成员应到端口（同口一台接受即转发；空组丢弃）{% else %}监听表要求端口（匹配 {{ f.listening_match or '无表项 → 空集/丢弃' }}）{% endif %}
+          </div>
           <div class="ports-big">{{ port_chips(f.required_ports) }}</div>
+          {% if f.member_based %}
+          <div class="small muted" style="margin-top:6px">
+            汇总查 <b>{{ f.summary_queries }}</b> 次（上限 34；查空 {{ f.summary_empty_queries }} 次也计数）·
+            汇总写 <b>{{ f.summary_writes|default(0) }}</b> 行 ·
+            复制 {{ f.copies }} 份
+          </div>
+          {% endif %}
         </div>
         <div>
-          <div class="small muted">硬件匹配</div>
-          <div>{{ f.hw_match or '未命中 → 交 CPU' }}{% if f.hw_action == 'cpu' %}（表项动作指定 CPU）{% endif %}</div>
+          <div class="small muted">硬件动作 / 出端口</div>
+          <div>
+            {% if f.hw_match %}{{ f.hw_match }}{% if f.hw_action == 'cpu' %} · 动作 cpu{% endif %}{% else %}未命中 → 交 CPU{% endif %}
+          </div>
+          {% if f.hw_ports is not none %}
+          <div class="ports-big" style="margin-top:4px">{{ port_chips(f.hw_ports) }}</div>
+          <div class="small {{ 'ok-text' if f.hw_port_match else 'cpu-text' }}">
+            {% if f.hw_port_match %}硬件出端口与应到端口一致，走硬件{% else %}不一致 → 不走硬件，CPU 按应到端口转发{% endif %}
+          </div>
+          {% endif %}
         </div>
       </div>
     </div>

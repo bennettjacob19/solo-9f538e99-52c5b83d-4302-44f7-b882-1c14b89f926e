@@ -24,6 +24,8 @@
          class="{{ 'active' if request.endpoint == 'web.rules_page' else '' }}">已装规则</a>
       <a href="{{ url_for('web.replay_page') }}"
          class="{{ 'active' if request.endpoint in ['web.replay_page'] else '' }}">回放 / 试发</a>
+      <a href="{{ url_for('web.receivers_page') }}"
+         class="{{ 'active' if request.endpoint in ['web.receivers_page'] else '' }}">接收机登记</a>
       <a href="{{ url_for('web.revisions_page') }}"
          class="{{ 'active' if request.endpoint in ['web.revisions_page', 'web.revision_detail'] else '' }}">版本记录</a>
     </nav>

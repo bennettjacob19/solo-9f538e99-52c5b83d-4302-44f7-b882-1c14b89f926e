@@ -192,3 +192,29 @@ label { font-size: 13.5px; color: #1e293b; }
   .topbar-inner { flex-direction: column; align-items: flex-start; }
   .banner-actions { width: 100%; }
 }
+
+/* receiver registry */
+.receiver-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;
+  margin-top: 10px; }
+.receiver-form label { display: flex; flex-direction: column; gap: 4px;
+  font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.receiver-form input[type=text], .receiver-form input:not([type]),
+.receiver-form input[type=number] { padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: 8px; font-size: 14px; min-width: 150px; color: var(--text); }
+.receiver-form .mode-pick { min-width: 220px; }
+.radio-row { display: flex; gap: 14px; align-items: center; padding: 8px 0; }
+.radio-row label { flex-direction: row; align-items: center; gap: 5px;
+  font-size: 13.5px; color: var(--text); font-weight: 500; }
+.member-chip { display: inline-flex; align-items: center; gap: 6px;
+  background: #f8fafc; border: 1px solid var(--line); border-radius: 999px;
+  padding: 3px 10px; margin: 2px 4px 2px 0; font-size: 12.5px; }
+.inline-leave { display: inline; margin: 0; }
+.link-btn { background: none; border: 0; color: var(--bad); cursor: pointer;
+  font-size: 13px; padding: 0 2px; line-height: 1; }
+.link-btn:hover { transform: scale(1.15); }
+.row-muted { color: var(--muted); background: #f8fafc; }
+.issue-list { color: var(--bad); font-size: 13px; margin: 8px 0 0 18px; }
+.counter-pair { margin: 0 8px 0 2px; font-size: 12px; }
+.btn.danger { background: var(--bad-bg); color: var(--bad); border-color: #fecaca; }
+.btn.danger:hover { background: #fecaca; }
+.ok-text { color: var(--ok); font-size: 12.5px; margin-top: 4px; }

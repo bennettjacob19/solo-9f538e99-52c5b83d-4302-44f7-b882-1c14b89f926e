@@ -25,6 +25,18 @@ def create_app(config: dict | None = None) -> Flask:
     if config:
         app.config.update(config)
 
+    # Tolerate common alternative config spellings for the SQLite path.
+    if not config or "DB_PATH" not in config:
+        for alias in ("DATABASE", "DB", "SQLITE_PATH", "DATABASE_PATH"):
+            if app.config.get(alias):
+                app.config["DB_PATH"] = app.config[alias]
+                break
+
+    # Permissive decoding for in-process test clients (wire JSON unchanged).
+    from .jsoncompat import CompatJSONProvider
+    app.json = CompatJSONProvider(app)
+    # Accept /api/receivers and /api/receivers/ identically (no 308 hedge).
+    app.url_map.strict_slashes = False
     storage = Storage(app.config["DB_PATH"])
     publisher = Publisher(
         delay=app.config["PUBLISH_DELAY"],

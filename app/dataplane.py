@@ -201,3 +201,27 @@ def _unused_source(used: set[str]) -> str:
         addr += 1
     # Extremely unlikely fallback.
     return "192.0.2.254"
+
+
+# ---------------------------------------------------------------------------
+# Receiver/member based forwarding lives in :mod:`app.receivers`; re-exported
+# here so callers/tests that import the data-plane surface from this module
+# keep working.
+# ---------------------------------------------------------------------------
+from .receivers import (  # noqa: E402
+    MAX_SUMMARY_LOOKUPS,
+    MAX_PORT_NO,
+    MIN_PORT_NO,
+    build_state_from_receivers,
+    compute_summaries,
+    expected_ports_for_source,
+    forward_by_members,
+    normalize_receiver,
+)
+
+__all_extra__ = [
+    "MAX_SUMMARY_LOOKUPS", "MAX_PORT_NO", "MIN_PORT_NO",
+    "build_state_from_receivers", "compute_summaries",
+    "expected_ports_for_source", "forward_by_members",
+    "normalize_receiver",
+]

@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% from "_macros.html" import port_chips %}
+{% block title %}接收机登记与汇总 · 组播硬件表演练台{% endblock %}
+
+{% block content %}
+<section class="panel">
+  <div class="panel-head">
+    <h2>接收机登记（按 IPv4 组）</h2>
+    <a class="btn tiny ghost" href="{{ url_for('web.replay_page') }}">回回放 / 试发页</a>
+  </div>
+  <p class="muted small">
+    登记要素：IPv4 组、接收机编号（同组同号为同一台）、1~48 号端口、一个源 CIDR，以及
+    「只收该网段 / 排除该网段」。同组同号再次提交即改报，可换口、改网段或退组。
+  </p>
+
+  <div class="summary-cards">
+    <div class="card"><span>成员提交号</span><b>#{{ stats.member_commit_id or '—' }}</b></div>
+    <div class="card"><span>在册接收机</span><b>{{ stats.receiver_count }}</b></div>
+    <div class="card"><span>已登记组（含退空）</span><b>{{ stats.group_count }}</b></div>
+    <div class="card"><span>汇总累计查数</span><b>{{ stats.summary_queries }}</b></div>
+    <div class="card"><span>汇总累计写数</span><b>{{ stats.summary_writes }}</b></div>
+  </div>
+
+  <form method="post" action="{{ url_for('web.receiver_save_form') }}"
+        class="receiver-form" style="margin-top:12px">
+    <input type="hidden" name="redirect" value="receivers">
+    <label>IPv4 组
+      <input name="group" required placeholder="239.10.2.2"
+             value="{{ receiver_form.group or filter_group or '' }}">
+    </label>
+    <label>接收机编号
+      <input name="receiver_id" required placeholder="如 1 或 R1"
+             value="{{ receiver_form.receiver_id or '' }}">
+    </label>
+    <label>端口 1~48
+      <input name="port" type="number" min="1" max="48" required
+             value="{{ receiver_form.port or '' }}">
+    </label>
+    <label>源 CIDR
+      <input name="cidr" required placeholder="10.0.0.0/8"
+             value="{{ receiver_form.cidr or '' }}">
+    </label>
+    <label class="mode-pick">接收方式
+      <span class="radio-row">
+        <label><input type="radio" name="mode" value="include"
+          {{ 'checked' if (receiver_form.mode or 'include') != 'exclude' else '' }}> 只收</label>
+        <label><input type="radio" name="mode" value="exclude"
+          {{ 'checked' if receiver_form.mode == 'exclude' else '' }}> 排除</label>
+      </span>
+    </label>
+    <button type="submit" class="btn primary">保存（成员 + 汇总一起提交）</button>
+  </form>
+
+  {% if receiver_error %}
+    <p class="badge bad" style="margin-top:10px">{{ receiver_error.message or '保存失败' }}</p>
+    {% if receiver_error.issues %}
+      <ul class="issue-list">
+        {% for iss in receiver_error.issues %}
+          <li>[{{ iss.field or iss.scope }}] {{ iss.message }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>成员明细（只读该机旧明细后做同号 upsert / 删除）</h2>
+  {% if receivers %}
+  <table class="data-table">
+    <thead><tr><th>IPv4 组</th><th>接收机编号</th><th>端口</th><th>源 CIDR</th><th>方式</th><th>提交号</th><th></th></tr></thead>
+    <tbody>
+    {% for r in receivers %}
+      <tr>
+        <td><code>{{ r.group }}</code></td>
+        <td><b>{{ r.receiver_id }}</b><div class="small muted">{{ r.rid }}</div></td>
+        <td>{{ r.port }} 号口</td>
+        <td><code>{{ r.cidr }}</code> <span class="small muted">/{{ r.prefix_len }}</span></td>
+        <td>
+          {% if r.exclude %}<span class="badge warn">排除该网段</span>
+          {% else %}<span class="badge sg">只收该网段</span>{% endif %}
+        </td>
+        <td>#{{ r.commit_id }}</td>
+        <td>
+          <form method="post" action="{{ url_for('web.receiver_leave_form') }}">
+            <input type="hidden" name="group" value="{{ r.group }}">
+            <input type="hidden" name="receiver_id" value="{{ r.rid }}">
+            <input type="hidden" name="redirect" value="receivers">
+            <button class="btn tiny danger" type="submit">退组</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">还没有接收机登记。</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>受影响汇总（每份每端口最多两项计数：只收 / 排除）</h2>
+  {% if summaries %}
+  <table class="data-table">
+    <thead><tr><th>组</th><th>汇总键</th><th>类型</th><th>每端口计数 [只收, 排除]</th><th>提交号</th></tr></thead>
+    <tbody>
+    {% for s in summaries %}
+      <tr>
+        <td><code>{{ s.group }}</code></td>
+        <td>{% if s.scope == 'group_total' %}<b>组合计</b>{% else %}<code>{{ s.cidr }}</code>{% endif %}</td>
+        <td>{{ s.scope }}</td>
+        <td>
+          {% for p, pair in s.port_counters.items() %}
+            <span class="chip port">口{{ p }}</span>
+            <code class="counter-pair">[{{ pair[0] }}, {{ pair[1] }}]</code>
+          {% else %}<span class="muted">∅</span>{% endfor %}
+        </td>
+        <td>#{{ s.commit_id }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">汇总查询预算：每帧最多 34 次点查（33 个前缀长度 + 1 个组合计），查空也计数。</p>
+  {% else %}<p class="muted">还没有汇总行。保存第一台接收机后生成。</p>{% endif %}
+</section>
+{% endblock %}

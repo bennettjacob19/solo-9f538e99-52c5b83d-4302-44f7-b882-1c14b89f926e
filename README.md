@@ -45,7 +45,7 @@ python wsgi.py                 # http://127.0.0.1:8000 （线程模式）
 ### 跑测试与冒烟实测
 
 ```bash
-python -m unittest discover -s tests -v   # 36 个测试
+python -m unittest discover -s tests -v   # 54 个测试（36 基线 + 18 接收机/成员快照）
 python scripts/smoke.py http://127.0.0.1:8000   # 零依赖端到端冒烟
 ```
 
@@ -103,6 +103,56 @@ total_frames=1000  hardware_frames=700  cpu_frames=300  all_correct=True
 ```
 
 `239.10.2.2` 的 300 帧是唯一的 CPU 流量，恰好等于 CPU 上限 300。
+
+---
+
+## 接收机登记 · 成员快照 · 换源核对（本次新增）
+
+在「回放 / 试发」页（或独立的 `/receivers` 页）可以按 **IPv4 组**登记接收机：
+
+- 要素：**接收机编号**（同组同号即同一台）、**端口 1～48**、**一个源 CIDR**、
+  **只收该网段（include/permit）** 或 **排除该网段（exclude/deny）**；
+- 同组同号再次提交即**改报**：可换口、改网段（换源）或切换方式；`DELETE` 即**退组**；
+- 改报 / 退组只用主键**读该机一条旧明细**，并只对真正变化的汇总键做写入
+  （CIDR 汇总 + 组合计，单次通常 ≤2 行）；成员明细、汇总、成员头指针在
+  **同一个 SQLite 事务**提交，保存失败回滚，重启后仍是上次提交；
+- 汇总按 `组 + CIDR` 聚合，另有一个**组合计**桶；每个端口恰好两项计数
+  `[只收台数, 排除台数]`；
+- 试发一帧 `(S,G)` 时，对该组同一次提交的汇总做 **33 个前缀长度（/0~/32）+ 1 个组合计
+  = 最多 34 次点查，查空也计数**：
+  - 只收 CIDR 含 `S` → 该口接受；
+  - 排除 CIDR **不**含 `S` → 该口接受（用组合计 − 命中的排除计数）；
+  - **同口任意一台接受即向该口转发**（按口去重）；全退空的已登记组得到空端口集 → 丢弃；
+- **硬件门限**：按当前已装硬件规则做 `(S,G)`→`(*,G)` 匹配，仅当硬件动作的出端口集合
+  与成员“应到端口”**完全相等**时才 `via=hardware`；硬件 `cpu` 动作、未命中或端口不一致，
+  一律 `via=cpu`，由 CPU 按应到端口转发（不一致会给 `cpu_reason="port_mismatch"` 与
+  `hw_ports`，便于核对重装前后去向）；
+- **发布 / 重装时序**：`POST /api/drills`（或更宽松的 `POST /api/publish` 重装指定规则）
+  在设备下发前用 `ReceiverService.freeze()` 固定当时已提交的成员状态（只读 `member_head`
+  一行，**不扫描**接收机或汇总表）；推送期间仍可改报，当前 `/api/send` 用
+  **最新已提交成员 + 当前已装（旧）规则**；发布成功后新修订把
+  `rules` 与 `member_snapshot` **成对持久化**，重启后带 `revision_id` 按版试发仍用这一对；
+  发布失败不产生新 published，原版继续使用，而已提交的改报不回滚；
+- **回退**：从未登记的组，或没有成员快照的旧修订，自动回退到该版发布的**监听表**试发
+  （既有行为与 36 个基线测试完全不变）。
+
+### 新增 HTTP 接口（同时提供常见命名别名）
+
+| 方法 | 路径（别名） | 说明 |
+| --- | --- | --- |
+| GET/POST | `/api/receivers`（`/api/members` `/api/listeners` `/api/subscribers` `/api/registrations`；POST 另有 `/api/report` `/api/register` `/api/join`） | 列表 / 单条或 `{"receivers":[...]}` 批量登记 |
+| PUT/PATCH/DELETE | `/api/receivers` | upsert / 退组；退组也可 `POST /api/receivers/leave|delete|quit|unregister` |
+| GET/POST/… | `/api/groups/<g>/receivers[/<id>]`（`.../members/...`） | 组级 REST 资源 |
+| GET | `/api/summaries` `/api/stats` `/api/groups` `/api/registry/head` | 汇总行、累计查写数、组列表、当前成员头 |
+| POST | `/api/publish`（`/api/reinstall` `/api/reload` `/api/hardware/reinstall` …） | 校验规则结构但不做求解/预算判定的硬件重装发布 |
+| GET/POST | `/api/send`（`/api/replay/send`，`/api/groups/<g>/send`） | 自动选择成员路径或监听表回退；body 也支持内联 `receivers` 与临时 `rules` |
+| POST | `/api/evaluate-members`（`/api/member-send` `/api/send-by-members`） | 纯无状态按内联成员试发 |
+| GET | `/receivers`；POST `/receivers/save` `/receivers/leave` | 服务端渲染页 / 表单 PRG |
+
+`/api/send` 的成员路径在 `frame` 内返回 `actual_ports`、`required_ports`、`via`、
+`hw_match`、`hw_ports`、`hw_port_match`、`summary_queries`（恒 ≤34）、
+`summary_empty_queries`、`copies`、`summaries`（命中的汇总，每端口两项计数）等，
+响应顶层也镜像了这些计数，页面显示“汇总查 / 写数、实际端口、转发方式”。
 
 ---
 
@@ -235,7 +285,7 @@ workspace/
 │   ├── templates/         # Jinja 页面
 │   └── static/            # style.css / app.js / favicon
 ├── scripts/smoke.py       # 零依赖端到端冒烟
-├── tests/                 # 36 个 unittest（数据面/求解器/API/Web/并发）
+├── tests/                 # 54 个 unittest（数据面/求解器/API/Web/并发 + 接收机成员快照）
 ├── Dockerfile
 ├── compose.yaml
 ├── requirements.txt
@@ -246,10 +296,12 @@ workspace/
 
 ## 8. 实测与核对结论
 
-- `python -m unittest discover -s tests`：**36/36 通过**，覆盖
+- `python -m unittest discover -s tests`：**54/54 通过**（36 基线 + 18 新增），覆盖
   两级匹配优先级、未命中/CPU 动作、端口集合完全一致、错误规则识别、
   三/四端口组、DP 上限不可行、0 端口丢弃项、全源审计、
-  API 全流程、Web 表单、失败回滚、换版并发快照。
+  API 全流程、Web 表单、失败回滚、换版并发快照，以及接收机 1~48 端口边界、
+  同号改报/退组、汇总窄写、原子保存/重启、34 次汇总点查、硬件一致门限、
+  下发前冻结与规则+成员成对留存、推送中改报/试发。
 - 用 gunicorn（与镜像同一启动表达式）实际起服务并跑 `scripts/smoke.py`：
   **14/14 PASS**；全新 SQLite 首启播种 `revision #1`。
 - 已用真实 HTTP 调用核对：三端口任意源试发走 CPU 且端口恰为 `[1,2,3]`；
